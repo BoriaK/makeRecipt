@@ -4,11 +4,12 @@ Receipt Generator — GUI front-end
 Launch with:  python gui.py
 """
 
+import calendar
 import os
 import re
 import sys
 import threading
-from datetime import datetime
+from datetime import date, datetime
 
 # Force this process to be per-monitor DPI-aware BEFORE any window is created.
 # Without this, Windows may virtualize/scale coordinates reported by raw win32
@@ -43,6 +44,13 @@ from main import (
 # NEW FLOW imports (direct PDF generation — no Word, no Foxit). Kept separate
 # from the current-flow imports above; nothing above this is touched.
 from main import generate_receipt_pdf, get_next_receipt_number
+
+from checkin import (
+    add_checkin, workbook_path_for_year,
+    DEFAULT_TIME_OF_DAY, TIME_OF_DAY_OPTIONS,
+)
+
+CHECKIN_YEARS = (2025, 2027)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -172,16 +180,29 @@ class App(tk.Tk):
         self._refresh_receipt_num()
 
     def _build_ui(self):
+        self.notebook = ttk.Notebook(self)
+        self.notebook.pack(fill='both', expand=True)
+
+        receipt_tab = ttk.Frame(self.notebook)
+        self.notebook.add(receipt_tab, text='Make receipt')
+        self._build_receipt_tab(receipt_tab)
+
+        checkin_tab = ttk.Frame(self.notebook)
+        self.notebook.add(checkin_tab, text='Check in')
+        self._build_checkin_tab(checkin_tab)
+        self.notebook.select(checkin_tab)
+
+    def _build_receipt_tab(self, parent):
         pad = {'padx': 14, 'pady': 7}
 
         # ── Flow mode toggle (NEW) ───────────────────────────────────────────
         # Lets you pick between the current flow (Word + Foxit) and the new
         # flow (direct PDF generation, no Word/Foxit). Both remain fully
         # available; nothing about the current flow is removed.
-        tk.Label(self, text='Flow:', anchor='w', width=14).grid(
+        tk.Label(parent, text='Flow:', anchor='w', width=14).grid(
             row=0, column=0, sticky='w', **pad)
         self.mode_var = tk.StringVar(value='new')
-        mode_frame = tk.Frame(self)
+        mode_frame = tk.Frame(parent)
         mode_frame.grid(row=0, column=1, sticky='w', **pad)
         tk.Radiobutton(mode_frame, text='New (direct PDF)', variable=self.mode_var,
                         value='new', command=self._refresh_receipt_num).pack(side='left')
@@ -189,33 +210,33 @@ class App(tk.Tk):
                         value='current', command=self._refresh_receipt_num).pack(side='left')
 
         # ── Month ──────────────────────────────────────────────────────────
-        tk.Label(self, text='Month:', anchor='w', width=14).grid(
+        tk.Label(parent, text='Month:', anchor='w', width=14).grid(
             row=1, column=0, sticky='w', **pad)
         self.month_var = tk.StringVar()
         months = list(HEBREW_MONTHS.keys())
         self.month_cb = ttk.Combobox(
-            self, textvariable=self.month_var,
+            parent, textvariable=self.month_var,
             values=months, state='readonly', width=22)
         self.month_cb.grid(row=1, column=1, sticky='ew', **pad)
         self.month_cb.bind('<<ComboboxSelected>>', lambda e: self._on_month_change())
 
         # ── Receipt # ──────────────────────────────────────────────────────
-        tk.Label(self, text='Receipt #:', anchor='w', width=14).grid(
+        tk.Label(parent, text='Receipt #:', anchor='w', width=14).grid(
             row=2, column=0, sticky='w', **pad)
         self.num_var = tk.StringVar()
-        tk.Entry(self, textvariable=self.num_var, width=24).grid(
+        tk.Entry(parent, textvariable=self.num_var, width=24).grid(
             row=2, column=1, sticky='ew', **pad)
 
         # ── Amount ─────────────────────────────────────────────────────────
-        tk.Label(self, text='Amount:', anchor='w', width=14).grid(
+        tk.Label(parent, text='Amount:', anchor='w', width=14).grid(
             row=3, column=0, sticky='w', **pad)
         self.amount_var = tk.StringVar()
-        tk.Entry(self, textvariable=self.amount_var, width=24).grid(
+        tk.Entry(parent, textvariable=self.amount_var, width=24).grid(
             row=3, column=1, sticky='ew', **pad)
 
         # ── Button ─────────────────────────────────────────────────────────
         self.btn = tk.Button(
-            self, text='  Produce Receipt  ',
+            parent, text='  Produce Receipt  ',
             command=self._run,
             bg='#2e7d32', fg='white',
             font=('Segoe UI', 11, 'bold'),
@@ -226,12 +247,98 @@ class App(tk.Tk):
 
         # ── Log ────────────────────────────────────────────────────────────
         self.log = scrolledtext.ScrolledText(
-            self, height=13, width=58,
+            parent, height=13, width=58,
             state='disabled', font=('Consolas', 9),
             bg='#1e1e1e', fg='#d4d4d4',
             insertbackground='white',
         )
         self.log.grid(row=5, column=0, columnspan=2, padx=14, pady=(0, 14))
+
+    def _build_checkin_tab(self, parent):
+        pad = {'padx': 14, 'pady': 7}
+        today = datetime.now()
+        months = list(HEBREW_MONTHS.keys())
+
+        self.ci_year_var = tk.StringVar(value=str(today.year))
+        self.ci_month_var = tk.StringVar(value=months[today.month - 1])
+        self.ci_day_var = tk.StringVar(value=str(today.day))
+        self.ci_time_var = tk.StringVar(value=DEFAULT_TIME_OF_DAY)
+
+        rows = [
+            ('Year:', self.ci_year_var,
+             [str(y) for y in range(CHECKIN_YEARS[0], CHECKIN_YEARS[1] + 1)]),
+            ('Month:', self.ci_month_var, months),
+            ('Day:', self.ci_day_var, []),
+            ('Time of day:', self.ci_time_var, TIME_OF_DAY_OPTIONS),
+        ]
+        self.ci_boxes = {}
+        for i, (label, var, values) in enumerate(rows):
+            tk.Label(parent, text=label, anchor='w', width=14).grid(
+                row=i, column=0, sticky='w', **pad)
+            cb = ttk.Combobox(parent, textvariable=var, values=values,
+                              state='readonly', width=22)
+            cb.grid(row=i, column=1, sticky='ew', **pad)
+            self.ci_boxes[label] = cb
+
+        for label in ('Year:', 'Month:'):
+            self.ci_boxes[label].bind(
+                '<<ComboboxSelected>>', lambda e: self._update_checkin_days())
+        self._update_checkin_days()
+
+        self.ci_btn = tk.Button(
+            parent, text='  Check in  ',
+            command=self._run_checkin,
+            bg='#1565c0', fg='white',
+            font=('Segoe UI', 11, 'bold'),
+            relief='flat', padx=8, pady=8,
+            cursor='hand2',
+        )
+        self.ci_btn.grid(row=4, column=0, columnspan=2, pady=12)
+
+        self.ci_status = tk.Label(parent, text='', wraplength=380, justify='left')
+        self.ci_status.grid(row=5, column=0, columnspan=2, padx=14, pady=(0, 14))
+
+    # ── Check-in handlers ─────────────────────────────────────────────────────
+
+    def _update_checkin_days(self):
+        year = int(self.ci_year_var.get())
+        month = list(HEBREW_MONTHS).index(self.ci_month_var.get()) + 1
+        n_days = calendar.monthrange(year, month)[1]
+        self.ci_boxes['Day:'].config(values=[str(d) for d in range(1, n_days + 1)])
+        if int(self.ci_day_var.get()) > n_days:
+            self.ci_day_var.set(str(n_days))
+
+    def _set_checkin_status(self, msg: str, ok: bool):
+        self.after(0, lambda: self.ci_status.config(
+            text=msg, fg='#2e7d32' if ok else '#c62828'))
+
+    def _run_checkin(self):
+        year = int(self.ci_year_var.get())
+        month = list(HEBREW_MONTHS).index(self.ci_month_var.get()) + 1
+        day = date(year, month, int(self.ci_day_var.get()))
+        time_of_day = self.ci_time_var.get()
+
+        self.ci_btn.config(state='disabled')
+        self.ci_status.config(text='Checking in...', fg='black')
+
+        def job():
+            try:
+                msg = add_checkin(day, time_of_day)
+                self._set_checkin_status('✓  ' + msg, True)
+                self.after(0, lambda: self._after_checkin(year))
+            except Exception as exc:
+                self._set_checkin_status(f'ERROR: {exc}', False)
+            finally:
+                self.after(0, lambda: self.ci_btn.config(state='normal'))
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def _after_checkin(self, year: int):
+        """Refresh the receipt tab's amount if it shows the month just changed."""
+        same_file = (os.path.normcase(workbook_path_for_year(year))
+                     == os.path.normcase(EXCEL_PATH))
+        if same_file and self.month_var.get():
+            self._on_month_change()
 
     # ── Event handlers ────────────────────────────────────────────────────────
 
