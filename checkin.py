@@ -87,7 +87,7 @@ def _open_workbook(path):
 def _find_footer_row(ws) -> int:
     used = ws.UsedRange
     last = used.Row + used.Rows.Count - 1
-    values = ws.Range(ws.Cells(1, _TIME_COL), ws.Cells(last, _TIME_COL)).Value
+    values = ws.Range(ws.Cells(1, _TIME_COL), ws.Cells(last, _TIME_COL)).Value2
     for i, (v,) in enumerate(values, start=1):
         if isinstance(v, str) and v.strip().startswith(FOOTER_LABEL_PREFIX):
             return i
@@ -99,13 +99,15 @@ def _insert_checkin_row(ws, day: date, time_of_day: str) -> str:
 
     last_data = footer_row - 1
     while last_data >= _FIRST_DATA_ROW and not (
-        ws.Cells(last_data, _DATE_COL).Value or ws.Cells(last_data, _DAY_COL).Value
+        ws.Cells(last_data, _DATE_COL).Value2 or ws.Cells(last_data, _DAY_COL).Value2
     ):
         last_data -= 1
 
     insert_at = last_data + 1
     if last_data >= _FIRST_DATA_ROW:
-        dates = ws.Range(ws.Cells(_FIRST_DATA_ROW, _DATE_COL), ws.Cells(last_data, _DATE_COL)).Value
+        # Value2 returns plain serial numbers; Value returns pywintypes datetimes,
+        # which need win32timezone (missing from the PyInstaller bundle).
+        dates = ws.Range(ws.Cells(_FIRST_DATA_ROW, _DATE_COL), ws.Cells(last_data, _DATE_COL)).Value2
         for row, (v,) in enumerate(dates, start=_FIRST_DATA_ROW):
             existing = _to_date(v)
             if existing == day:
@@ -118,8 +120,8 @@ def _insert_checkin_row(ws, day: date, time_of_day: str) -> str:
     ws.Rows(insert_at).Insert()
     ws.Cells(insert_at, _DATE_COL).NumberFormat = "dd/mm/yyyy"
     ws.Cells(insert_at, _DATE_COL).Value2 = (day - _EXCEL_EPOCH).days
-    ws.Cells(insert_at, _DAY_COL).Value = HEBREW_WEEKDAYS[day.weekday()]
-    ws.Cells(insert_at, _TIME_COL).Value = time_of_day
+    ws.Cells(insert_at, _DAY_COL).Value2 = HEBREW_WEEKDAYS[day.weekday()]
+    ws.Cells(insert_at, _TIME_COL).Value2 = time_of_day
 
     # Appending at the end does not grow the footer's ROWS(2:N) range; inserting
     # mid-list does, so rewrite it in both cases (idempotent).

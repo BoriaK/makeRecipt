@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import threading
+import traceback
 from datetime import date, datetime
 
 # Force this process to be per-monitor DPI-aware BEFORE any window is created.
@@ -327,11 +328,41 @@ class App(tk.Tk):
                 self._set_checkin_status('✓  ' + msg, True)
                 self.after(0, lambda: self._after_checkin(year))
             except Exception as exc:
+                report = f'{exc}\n\n{traceback.format_exc()}'
                 self._set_checkin_status(f'ERROR: {exc}', False)
+                self.after(0, lambda: self._show_error('Check in failed', report))
             finally:
                 self.after(0, lambda: self.ci_btn.config(state='normal'))
 
         threading.Thread(target=job, daemon=True).start()
+
+    def _show_error(self, title: str, text: str):
+        """Error window with selectable text and a copy button."""
+        win = tk.Toplevel(self)
+        win.title(title)
+        win.transient(self)
+
+        box = scrolledtext.ScrolledText(win, width=80, height=18, font=('Consolas', 9), wrap='word')
+        box.insert('1.0', text.strip())
+        box.pack(fill='both', expand=True, padx=10, pady=(10, 5))
+        # Stays selectable/copyable but not editable.
+        box.bind('<Key>', lambda e: None if (e.state & 0x4 and e.keysym.lower() in ('c', 'a')) else 'break')
+
+        def copy():
+            self.clipboard_clear()
+            self.clipboard_append(text.strip())
+            copy_btn.config(text='Copied ✓')
+
+        buttons = tk.Frame(win)
+        buttons.pack(pady=(0, 10))
+        copy_btn = tk.Button(buttons, text='Copy to clipboard', command=copy, padx=8)
+        copy_btn.pack(side='left', padx=5)
+        tk.Button(buttons, text='Close', command=win.destroy, padx=8).pack(side='left', padx=5)
+        win.focus_set()
+
+    def report_callback_exception(self, exc_type, exc_value, exc_tb):
+        details = ''.join(traceback.format_exception(exc_type, exc_value, exc_tb))
+        self._show_error('Unexpected error', details)
 
     def _after_checkin(self, year: int):
         """Refresh the receipt tab's amount if it shows the month just changed."""
@@ -399,7 +430,9 @@ class App(tk.Tk):
                 else:
                     _produce_receipt(month_he, amount, new_num, self._log)
             except Exception as exc:
+                report = f'{exc}\n\n{traceback.format_exc()}'
                 self._log(f'ERROR: {exc}')
+                self.after(0, lambda: self._show_error('Receipt failed', report))
             finally:
                 self.after(0, lambda: self.btn.config(state='normal'))
                 # Refresh receipt number for the next run
