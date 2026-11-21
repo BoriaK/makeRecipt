@@ -47,7 +47,7 @@ from main import (
 from main import generate_receipt_pdf, get_next_receipt_number
 
 from checkin import (
-    add_checkin, workbook_path_for_year,
+    add_checkin, get_last_checkin, workbook_path_for_year, HEBREW_WEEKDAYS,
     DEFAULT_TIME_OF_DAY, TIME_OF_DAY_OPTIONS,
 )
 
@@ -297,7 +297,25 @@ class App(tk.Tk):
         self.ci_btn.grid(row=4, column=0, columnspan=2, pady=12)
 
         self.ci_status = tk.Label(parent, text='', wraplength=380, justify='left')
-        self.ci_status.grid(row=5, column=0, columnspan=2, padx=14, pady=(0, 14))
+        self.ci_status.grid(row=5, column=0, columnspan=2, padx=14, pady=(0, 7))
+
+        self.ci_last = tk.Label(parent, text='', fg='#555555', wraplength=380, justify='left')
+        self.ci_last.grid(row=6, column=0, columnspan=2, padx=14, pady=(0, 14))
+        self._refresh_last_checkin()
+
+    def _refresh_last_checkin(self):
+        try:
+            last = get_last_checkin()
+        except Exception as exc:
+            self.ci_last.config(text=f'Last check-in: unavailable ({exc})')
+            return
+        if last is None:
+            self.ci_last.config(text='Last check-in: none found')
+            return
+        d, time_of_day = last
+        text = f'Last check-in: {d:%d/%m/%Y} ({HEBREW_WEEKDAYS[d.weekday()]}'
+        text += f', {time_of_day})' if time_of_day else ')'
+        self.ci_last.config(text=text)
 
     # ── Check-in handlers ─────────────────────────────────────────────────────
 
@@ -327,6 +345,7 @@ class App(tk.Tk):
                 msg = add_checkin(day, time_of_day)
                 self._set_checkin_status('✓  ' + msg, True)
                 self.after(0, lambda: self._after_checkin(year))
+                self.after(0, self._refresh_last_checkin)
             except Exception as exc:
                 report = f'{exc}\n\n{traceback.format_exc()}'
                 self._set_checkin_status(f'ERROR: {exc}', False)

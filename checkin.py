@@ -170,3 +170,39 @@ def add_checkin(day: date, time_of_day: str = DEFAULT_TIME_OF_DAY) -> str:
         finally:
             wb = app = None
             pythoncom.CoUninitialize()
+
+
+def get_last_checkin(today: date = None):
+    """
+    Latest practice on or before *today*, as (date, time_of_day), or None.
+    Searches this year's workbook, then last year's if it has nothing.
+    Reads cached values with openpyxl, so Excel is not needed.
+    """
+    import openpyxl
+
+    today = today or date.today()
+    for year in (today.year, today.year - 1):
+        path = workbook_path_for_year(year)
+        if not os.path.exists(path):
+            continue
+        best = None
+        wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+        try:
+            for month in range(1, 13):
+                sheet = _find_sheet_name(wb.sheetnames, month)
+                if sheet is None:
+                    continue
+                for row in wb[sheet].iter_rows(
+                    min_row=_FIRST_DATA_ROW, max_col=_TIME_COL, values_only=True
+                ):
+                    if len(row) < _TIME_COL:
+                        continue
+                    d = _to_date(row[_DATE_COL - 1])
+                    if d is not None and d <= today and (best is None or d > best[0]):
+                        time_of_day = row[_TIME_COL - 1]
+                        best = (d, time_of_day if isinstance(time_of_day, str) else "")
+        finally:
+            wb.close()
+        if best:
+            return best
+    return None
