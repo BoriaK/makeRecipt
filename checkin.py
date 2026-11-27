@@ -172,6 +172,41 @@ def add_checkin(day: date, time_of_day: str = DEFAULT_TIME_OF_DAY) -> str:
             pythoncom.CoUninitialize()
 
 
+def get_month_attendance(year: int, month: int):
+    """
+    All practices logged for *month* of *year*, as a list of (date, time_of_day)
+    sorted by date. Reads cached values with openpyxl, so Excel is not needed.
+    """
+    import openpyxl
+
+    path = workbook_path_for_year(year)
+    if not os.path.exists(path):
+        raise CheckinError(f"Workbook not found:\n  {path}")
+
+    wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+    try:
+        sheet = _find_sheet_name(wb.sheetnames, month)
+        if sheet is None:
+            raise CheckinError(
+                f"Sheet for '{month_sheet_name(month)}' not found in {os.path.basename(path)}."
+            )
+        entries = []
+        for row in wb[sheet].iter_rows(
+            min_row=_FIRST_DATA_ROW, max_col=_TIME_COL, values_only=True
+        ):
+            if len(row) < _TIME_COL:
+                continue
+            time_of_day = row[_TIME_COL - 1]
+            if isinstance(time_of_day, str) and time_of_day.strip().startswith(FOOTER_LABEL_PREFIX):
+                break
+            d = _to_date(row[_DATE_COL - 1])
+            if d is not None:
+                entries.append((d, time_of_day if isinstance(time_of_day, str) else ""))
+    finally:
+        wb.close()
+    return sorted(entries, key=lambda e: e[0])
+
+
 def get_last_checkin(today: date = None):
     """
     Latest practice on or before *today*, as (date, time_of_day), or None.

@@ -47,7 +47,8 @@ from main import (
 from main import generate_receipt_pdf, get_next_receipt_number
 
 from checkin import (
-    add_checkin, get_last_checkin, workbook_path_for_year, HEBREW_WEEKDAYS,
+    add_checkin, get_last_checkin, get_month_attendance, workbook_path_for_year,
+    HEBREW_WEEKDAYS,
     DEFAULT_TIME_OF_DAY, TIME_OF_DAY_OPTIONS,
 )
 
@@ -294,13 +295,21 @@ class App(tk.Tk):
             relief='flat', padx=8, pady=8,
             cursor='hand2',
         )
-        self.ci_btn.grid(row=4, column=0, columnspan=2, pady=12)
+        self.ci_btn.grid(row=4, column=0, columnspan=2, pady=(12, 4))
+
+        tk.Button(
+            parent, text='  Month\'s attendance  ',
+            command=self._show_month_attendance,
+            font=('Segoe UI', 10),
+            relief='groove', padx=8, pady=4,
+            cursor='hand2',
+        ).grid(row=5, column=0, columnspan=2, pady=(0, 8))
 
         self.ci_status = tk.Label(parent, text='', wraplength=380, justify='left')
-        self.ci_status.grid(row=5, column=0, columnspan=2, padx=14, pady=(0, 7))
+        self.ci_status.grid(row=6, column=0, columnspan=2, padx=14, pady=(0, 7))
 
         self.ci_last = tk.Label(parent, text='', fg='#555555', wraplength=380, justify='left')
-        self.ci_last.grid(row=6, column=0, columnspan=2, padx=14, pady=(0, 14))
+        self.ci_last.grid(row=7, column=0, columnspan=2, padx=14, pady=(0, 14))
         self._refresh_last_checkin()
 
     def _refresh_last_checkin(self):
@@ -354,6 +363,35 @@ class App(tk.Tk):
                 self.after(0, lambda: self.ci_btn.config(state='normal'))
 
         threading.Thread(target=job, daemon=True).start()
+
+    def _show_month_attendance(self):
+        year = int(self.ci_year_var.get())
+        month_he = self.ci_month_var.get()
+        month = list(HEBREW_MONTHS).index(month_he) + 1
+        try:
+            entries = get_month_attendance(year, month)
+        except Exception as exc:
+            self._show_error('Attendance unavailable', f'{exc}\n\n{traceback.format_exc()}')
+            return
+
+        win = tk.Toplevel(self)
+        win.title(f'Attendance — {month_he} {year}')
+        win.transient(self)
+
+        tree = ttk.Treeview(win, columns=('n', 'date', 'day', 'time'),
+                            show='headings', height=min(max(len(entries), 3), 20))
+        for col, text, width in (('n', '#', 40), ('date', 'Date', 110),
+                                 ('day', 'Day', 90), ('time', 'Time of day', 100)):
+            tree.heading(col, text=text)
+            tree.column(col, width=width, anchor='center')
+        for i, (d, time_of_day) in enumerate(entries, start=1):
+            tree.insert('', 'end', values=(i, f'{d:%d/%m/%Y}', HEBREW_WEEKDAYS[d.weekday()], time_of_day))
+        tree.pack(fill='both', expand=True, padx=10, pady=(10, 5))
+
+        tk.Label(win, text=f'Total: {len(entries)} session(s)',
+                 font=('Segoe UI', 10, 'bold')).pack(pady=(0, 5))
+        tk.Button(win, text='Close', command=win.destroy, padx=8).pack(pady=(0, 10))
+        win.focus_set()
 
     def _show_error(self, title: str, text: str):
         """Error window with selectable text and a copy button."""
