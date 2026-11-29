@@ -52,6 +52,8 @@ from checkin import (
     DEFAULT_TIME_OF_DAY, TIME_OF_DAY_OPTIONS,
 )
 
+from version import __version__
+
 CHECKIN_YEARS = (2025, 2027)
 
 
@@ -175,7 +177,7 @@ def _produce_receipt_new(month_he: str, amount: str, new_num: int, log_fn):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title('Receipt Generator')
+        self.title(f'Receipt Generator v{__version__}')
         self.resizable(False, False)
         self._build_ui()
         # Pre-fill receipt number (month not chosen yet, amount will fill on selection)
@@ -369,7 +371,7 @@ class App(tk.Tk):
         month_he = self.ci_month_var.get()
         month = list(HEBREW_MONTHS).index(month_he) + 1
         try:
-            entries = get_month_attendance(year, month)
+            entries, estimated = get_month_attendance(year, month)
         except Exception as exc:
             self._show_error('Attendance unavailable', f'{exc}\n\n{traceback.format_exc()}')
             return
@@ -388,8 +390,10 @@ class App(tk.Tk):
             tree.insert('', 'end', values=(i, f'{d:%d/%m/%Y}', HEBREW_WEEKDAYS[d.weekday()], time_of_day))
         tree.pack(fill='both', expand=True, padx=10, pady=(10, 5))
 
-        tk.Label(win, text=f'Total: {len(entries)} session(s)',
-                 font=('Segoe UI', 10, 'bold')).pack(pady=(0, 5))
+        summary = f'Total: {len(entries)} session(s)'
+        if isinstance(estimated, (int, float)):
+            summary += f'\nEstimated sub total: ₪{estimated:,.0f}'
+        tk.Label(win, text=summary, font=('Segoe UI', 10, 'bold')).pack(pady=(0, 5))
         tk.Button(win, text='Close', command=win.destroy, padx=8).pack(pady=(0, 10))
         win.focus_set()
 

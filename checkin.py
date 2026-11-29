@@ -174,8 +174,10 @@ def add_checkin(day: date, time_of_day: str = DEFAULT_TIME_OF_DAY) -> str:
 
 def get_month_attendance(year: int, month: int):
     """
-    All practices logged for *month* of *year*, as a list of (date, time_of_day)
-    sorted by date. Reads cached values with openpyxl, so Excel is not needed.
+    Practices logged for *month* of *year*, as (entries, estimated_income):
+    entries is a list of (date, time_of_day) sorted by date; estimated_income is
+    the "הכנסה צפויה:" footer value (None if missing). Reads cached values with
+    openpyxl, so Excel is not needed.
     """
     import openpyxl
 
@@ -191,6 +193,8 @@ def get_month_attendance(year: int, month: int):
                 f"Sheet for '{month_sheet_name(month)}' not found in {os.path.basename(path)}."
             )
         entries = []
+        estimated = None
+        in_footer = False
         for row in wb[sheet].iter_rows(
             min_row=_FIRST_DATA_ROW, max_col=_TIME_COL, values_only=True
         ):
@@ -198,13 +202,18 @@ def get_month_attendance(year: int, month: int):
                 continue
             time_of_day = row[_TIME_COL - 1]
             if isinstance(time_of_day, str) and time_of_day.strip().startswith(FOOTER_LABEL_PREFIX):
-                break
+                in_footer = True
+                # Older sheets have a "before deduction" row first; the last one is the final figure.
+                estimated = row[_INCOME_COL - 1]
+                continue
+            if in_footer:
+                continue
             d = _to_date(row[_DATE_COL - 1])
             if d is not None:
                 entries.append((d, time_of_day if isinstance(time_of_day, str) else ""))
     finally:
         wb.close()
-    return sorted(entries, key=lambda e: e[0])
+    return sorted(entries, key=lambda e: e[0]), estimated
 
 
 def get_last_checkin(today: date = None):

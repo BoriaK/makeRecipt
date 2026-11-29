@@ -5,5 +5,4 @@ __pycache__/
 debug/
 build/
 dist/
-*.spec
 
