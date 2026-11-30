@@ -180,63 +180,50 @@ class App(tk.Tk):
         self.title(f'Receipt Generator v{__version__}')
         self.resizable(False, False)
         self._build_ui()
-        # Pre-fill receipt number (month not chosen yet, amount will fill on selection)
+        # Pre-fill receipt number and the amount for the pre-selected month
         self._refresh_receipt_num()
+        self._on_month_change()
 
     def _build_ui(self):
-        self.notebook = ttk.Notebook(self)
-        self.notebook.pack(fill='both', expand=True)
+        main = ttk.Frame(self)
+        main.pack(fill='both', expand=True)
+        self._build_checkin_section(main)
+        ttk.Separator(main, orient='horizontal').grid(
+            row=8, column=0, columnspan=2, sticky='ew', padx=14, pady=4)
+        self._build_receipt_section(main, first_row=9)
 
-        receipt_tab = ttk.Frame(self.notebook)
-        self.notebook.add(receipt_tab, text='Make receipt')
-        self._build_receipt_tab(receipt_tab)
-
-        checkin_tab = ttk.Frame(self.notebook)
-        self.notebook.add(checkin_tab, text='Check in')
-        self._build_checkin_tab(checkin_tab)
-        self.notebook.select(checkin_tab)
-
-    def _build_receipt_tab(self, parent):
+    def _build_receipt_section(self, parent, first_row: int):
+        """Receipt widgets; the month comes from the check-in Month selector."""
         pad = {'padx': 14, 'pady': 7}
+        r = first_row
 
         # ── Flow mode toggle (NEW) ───────────────────────────────────────────
         # Lets you pick between the current flow (Word + Foxit) and the new
         # flow (direct PDF generation, no Word/Foxit). Both remain fully
         # available; nothing about the current flow is removed.
         tk.Label(parent, text='Flow:', anchor='w', width=14).grid(
-            row=0, column=0, sticky='w', **pad)
+            row=r, column=0, sticky='w', **pad)
         self.mode_var = tk.StringVar(value='new')
         mode_frame = tk.Frame(parent)
-        mode_frame.grid(row=0, column=1, sticky='w', **pad)
+        mode_frame.grid(row=r, column=1, sticky='w', **pad)
         tk.Radiobutton(mode_frame, text='New (direct PDF)', variable=self.mode_var,
                         value='new', command=self._refresh_receipt_num).pack(side='left')
         tk.Radiobutton(mode_frame, text='Current (Word + Foxit)', variable=self.mode_var,
                         value='current', command=self._refresh_receipt_num).pack(side='left')
 
-        # ── Month ──────────────────────────────────────────────────────────
-        tk.Label(parent, text='Month:', anchor='w', width=14).grid(
-            row=1, column=0, sticky='w', **pad)
-        self.month_var = tk.StringVar()
-        months = list(HEBREW_MONTHS.keys())
-        self.month_cb = ttk.Combobox(
-            parent, textvariable=self.month_var,
-            values=months, state='readonly', width=22)
-        self.month_cb.grid(row=1, column=1, sticky='ew', **pad)
-        self.month_cb.bind('<<ComboboxSelected>>', lambda e: self._on_month_change())
-
         # ── Receipt # ──────────────────────────────────────────────────────
         tk.Label(parent, text='Receipt #:', anchor='w', width=14).grid(
-            row=2, column=0, sticky='w', **pad)
+            row=r + 1, column=0, sticky='w', **pad)
         self.num_var = tk.StringVar()
         tk.Entry(parent, textvariable=self.num_var, width=24).grid(
-            row=2, column=1, sticky='ew', **pad)
+            row=r + 1, column=1, sticky='ew', **pad)
 
         # ── Amount ─────────────────────────────────────────────────────────
         tk.Label(parent, text='Amount:', anchor='w', width=14).grid(
-            row=3, column=0, sticky='w', **pad)
+            row=r + 2, column=0, sticky='w', **pad)
         self.amount_var = tk.StringVar()
         tk.Entry(parent, textvariable=self.amount_var, width=24).grid(
-            row=3, column=1, sticky='ew', **pad)
+            row=r + 2, column=1, sticky='ew', **pad)
 
         # ── Button ─────────────────────────────────────────────────────────
         self.btn = tk.Button(
@@ -247,18 +234,18 @@ class App(tk.Tk):
             relief='flat', padx=8, pady=8,
             cursor='hand2',
         )
-        self.btn.grid(row=4, column=0, columnspan=2, pady=12)
+        self.btn.grid(row=r + 3, column=0, columnspan=2, pady=12)
 
         # ── Log ────────────────────────────────────────────────────────────
         self.log = scrolledtext.ScrolledText(
-            parent, height=13, width=58,
+            parent, height=8, width=58,
             state='disabled', font=('Consolas', 9),
             bg='#1e1e1e', fg='#d4d4d4',
             insertbackground='white',
         )
-        self.log.grid(row=5, column=0, columnspan=2, padx=14, pady=(0, 14))
+        self.log.grid(row=r + 4, column=0, columnspan=2, padx=14, pady=(0, 14))
 
-    def _build_checkin_tab(self, parent):
+    def _build_checkin_section(self, parent):
         pad = {'padx': 14, 'pady': 7}
         today = datetime.now()
         months = list(HEBREW_MONTHS.keys())
@@ -287,6 +274,8 @@ class App(tk.Tk):
         for label in ('Year:', 'Month:'):
             self.ci_boxes[label].bind(
                 '<<ComboboxSelected>>', lambda e: self._update_checkin_days())
+        self.ci_boxes['Month:'].bind(
+            '<<ComboboxSelected>>', lambda e: self._on_month_change(), add='+')
         self._update_checkin_days()
 
         self.ci_btn = tk.Button(
@@ -429,7 +418,7 @@ class App(tk.Tk):
         """Refresh the receipt tab's amount if it shows the month just changed."""
         same_file = (os.path.normcase(workbook_path_for_year(year))
                      == os.path.normcase(EXCEL_PATH))
-        if same_file and self.month_var.get():
+        if same_file:
             self._on_month_change()
 
     # ── Event handlers ────────────────────────────────────────────────────────
@@ -445,7 +434,7 @@ class App(tk.Tk):
             self._log(f'(Could not read receipt #: {e})')
 
     def _on_month_change(self):
-        month_he = self.month_var.get()
+        month_he = self.ci_month_var.get()
         if not month_he:
             return
         month_en = HEBREW_MONTHS[month_he]
@@ -466,7 +455,7 @@ class App(tk.Tk):
         self.after(0, _append)
 
     def _run(self):
-        month_he = self.month_var.get()
+        month_he = self.ci_month_var.get()
         if not month_he:
             messagebox.showwarning('Missing input', 'Please select a month.')
             return
