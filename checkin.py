@@ -108,6 +108,9 @@ def _insert_checkin_row(ws, day: date, time_of_day: str) -> str:
         # Value2 returns plain serial numbers; Value returns pywintypes datetimes,
         # which need win32timezone (missing from the PyInstaller bundle).
         dates = ws.Range(ws.Cells(_FIRST_DATA_ROW, _DATE_COL), ws.Cells(last_data, _DATE_COL)).Value2
+        # A single-cell range comes back as a bare scalar, not a tuple of rows.
+        if not isinstance(dates, tuple):
+            dates = ((dates,),)
         for row, (v,) in enumerate(dates, start=_FIRST_DATA_ROW):
             existing = _to_date(v)
             if existing == day:
