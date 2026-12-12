@@ -50,11 +50,17 @@ def _find_sheet_name(sheet_names, month: int):
 
 
 def _to_date(value):
-    """Convert an Excel cell value (COM datetime or serial number) to a date, else None."""
+    """Convert an Excel cell value (COM datetime, serial number or dd.mm.yyyy text) to a date, else None."""
     if isinstance(value, datetime):
         return value.date()
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return date.fromordinal(_EXCEL_EPOCH.toordinal() + int(value))
+    if isinstance(value, str):
+        for fmt in ("%d.%m.%Y", "%d/%m/%Y"):
+            try:
+                return datetime.strptime(value.strip(), fmt).date()
+            except ValueError:
+                pass
     return None
 
 
@@ -126,13 +132,14 @@ def _insert_checkin_row(ws, day: date, time_of_day: str) -> str:
     ws.Cells(insert_at, _DAY_COL).Value2 = HEBREW_WEEKDAYS[day.weekday()]
     ws.Cells(insert_at, _TIME_COL).Value2 = time_of_day
 
-    # Appending at the end does not grow the footer's ROWS(2:N) range; inserting
-    # mid-list does, so rewrite it in both cases (idempotent).
+    # Appending at the end does not grow the footer's ROWS(2:N) range, and inserting
+    # at the top shifts it to ROWS(3:N+1); rewrite whatever range is there so it
+    # always covers exactly the data rows (idempotent).
     new_last = last_data + 1
     income_cell = ws.Cells(footer_row + 1, _INCOME_COL)
     formula = income_cell.Formula
     new_formula, n = re.subn(
-        r"ROWS\(\s*2\s*:\s*\d+\s*\)", f"ROWS(2:{new_last})", str(formula), flags=re.IGNORECASE
+        r"ROWS\(\s*\d+\s*:\s*\d+\s*\)", f"ROWS(2:{new_last})", str(formula), flags=re.IGNORECASE
     )
     note = ""
     if n:
@@ -175,12 +182,29 @@ def add_checkin(day: date, time_of_day: str = DEFAULT_TIME_OF_DAY) -> str:
             pythoncom.CoUninitialize()
 
 
+_RATE_FORMULA = re.compile(
+    r"^=\s*(\d+(?:\.\d+)?)\s*\*\s*ROWS\([^)]*\)\s*(?:([+-])\s*(\d+(?:\.\d+)?))?\s*$", re.IGNORECASE
+)
+
+
+def _estimate_from_formula(formula: str, n_sessions: int):
+    """Evaluate '=<rate>*ROWS(..)[+-<adj>]' against the real session count, else None."""
+    m = _RATE_FORMULA.match(formula.strip())
+    if not m:
+        return None
+    total = float(m.group(1)) * n_sessions
+    if m.group(2):
+        total += float(m.group(3)) * (1 if m.group(2) == "+" else -1)
+    return int(total) if total == int(total) else total
+
+
 def get_month_attendance(year: int, month: int):
     """
     Practices logged for *month* of *year*, as (entries, estimated_income):
     entries is a list of (date, time_of_day) sorted by date; estimated_income is
-    the "הכנסה צפויה:" footer value (None if missing). Reads cached values with
-    openpyxl, so Excel is not needed.
+    the "הכנסה צפויה:" footer figure (None if missing). A '<rate>*ROWS(..)' footer
+    formula is re-evaluated against the actual number of logged rows, so a stale
+    row range in the sheet can't skew it. Reads with openpyxl, so Excel is not needed.
     """
     import openpyxl
 
@@ -216,6 +240,22 @@ def get_month_attendance(year: int, month: int):
                 entries.append((d, time_of_day if isinstance(time_of_day, str) else ""))
     finally:
         wb.close()
+
+    # Dates are formulas in many sheets, so sessions come from the cached load above;
+    # the footer formula is read separately.
+    formulas = openpyxl.load_workbook(path, data_only=False, read_only=True)
+    try:
+        footer_formula = None
+        for row in formulas[sheet].iter_rows(min_row=_FIRST_DATA_ROW, max_col=_TIME_COL, values_only=True):
+            label = row[_TIME_COL - 1] if len(row) >= _TIME_COL else None
+            if isinstance(label, str) and label.strip().startswith(FOOTER_LABEL_PREFIX):
+                footer_formula = row[_INCOME_COL - 1]
+    finally:
+        formulas.close()
+    if isinstance(footer_formula, str):
+        recomputed = _estimate_from_formula(footer_formula, len(entries))
+        if recomputed is not None:
+            estimated = recomputed
     return sorted(entries, key=lambda e: e[0]), estimated
 
 
