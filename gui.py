@@ -178,6 +178,11 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title(f'Receipt Generator v{__version__}')
+        icon_path = os.path.join(getattr(sys, '_MEIPASS', _HERE), 'assets', 'app.ico')
+        try:
+            self.iconbitmap(icon_path)
+        except tk.TclError:
+            pass
         self.resizable(False, False)
         self._build_ui()
         # Pre-fill receipt number and the amount for the pre-selected month
