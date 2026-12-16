@@ -189,8 +189,8 @@ class App(tk.Tk):
         main.pack(fill='both', expand=True)
         self._build_checkin_section(main)
         ttk.Separator(main, orient='horizontal').grid(
-            row=8, column=0, columnspan=2, sticky='ew', padx=14, pady=4)
-        self._build_receipt_section(main, first_row=9)
+            row=9, column=0, columnspan=2, sticky='ew', padx=14, pady=4)
+        self._build_receipt_section(main, first_row=10)
 
     def _build_receipt_section(self, parent, first_row: int):
         """Receipt widgets; the month comes from the check-in Month selector."""
@@ -259,23 +259,31 @@ class App(tk.Tk):
             ('Year:', self.ci_year_var,
              [str(y) for y in range(CHECKIN_YEARS[0], CHECKIN_YEARS[1] + 1)]),
             ('Month:', self.ci_month_var, months),
-            ('Day:', self.ci_day_var, []),
+            ('Date:', self.ci_day_var, []),
             ('Time of day:', self.ci_time_var, TIME_OF_DAY_OPTIONS),
         ]
         self.ci_boxes = {}
         for i, (label, var, values) in enumerate(rows):
+            # The weekday label sits between Date and Time of day.
+            row = i + 1 if i >= 3 else i
             tk.Label(parent, text=label, anchor='w', width=14).grid(
-                row=i, column=0, sticky='w', **pad)
+                row=row, column=0, sticky='w', **pad)
             cb = ttk.Combobox(parent, textvariable=var, values=values,
                               state='readonly', width=22)
-            cb.grid(row=i, column=1, sticky='ew', **pad)
+            cb.grid(row=row, column=1, sticky='ew', **pad)
             self.ci_boxes[label] = cb
+
+        self.ci_weekday = tk.Label(parent, text='', anchor='w', fg='#1565c0',
+                                   font=('Segoe UI', 10, 'bold'))
+        self.ci_weekday.grid(row=3, column=1, sticky='w', padx=14, pady=(0, 4))
 
         for label in ('Year:', 'Month:'):
             self.ci_boxes[label].bind(
                 '<<ComboboxSelected>>', lambda e: self._update_checkin_days())
         self.ci_boxes['Month:'].bind(
             '<<ComboboxSelected>>', lambda e: self._on_month_change(), add='+')
+        self.ci_boxes['Date:'].bind(
+            '<<ComboboxSelected>>', lambda e: self._update_weekday())
         self._update_checkin_days()
 
         self.ci_btn = tk.Button(
@@ -286,7 +294,7 @@ class App(tk.Tk):
             relief='flat', padx=8, pady=8,
             cursor='hand2',
         )
-        self.ci_btn.grid(row=4, column=0, columnspan=2, pady=(12, 4))
+        self.ci_btn.grid(row=5, column=0, columnspan=2, pady=(12, 4))
 
         tk.Button(
             parent, text='  Month\'s attendance  ',
@@ -294,13 +302,13 @@ class App(tk.Tk):
             font=('Segoe UI', 10),
             relief='groove', padx=8, pady=4,
             cursor='hand2',
-        ).grid(row=5, column=0, columnspan=2, pady=(0, 8))
+        ).grid(row=6, column=0, columnspan=2, pady=(0, 8))
 
         self.ci_status = tk.Label(parent, text='', wraplength=380, justify='left')
-        self.ci_status.grid(row=6, column=0, columnspan=2, padx=14, pady=(0, 7))
+        self.ci_status.grid(row=7, column=0, columnspan=2, padx=14, pady=(0, 7))
 
         self.ci_last = tk.Label(parent, text='', fg='#555555', wraplength=380, justify='left')
-        self.ci_last.grid(row=7, column=0, columnspan=2, padx=14, pady=(0, 14))
+        self.ci_last.grid(row=8, column=0, columnspan=2, padx=14, pady=(0, 14))
         self._refresh_last_checkin()
 
     def _refresh_last_checkin(self):
@@ -323,9 +331,16 @@ class App(tk.Tk):
         year = int(self.ci_year_var.get())
         month = list(HEBREW_MONTHS).index(self.ci_month_var.get()) + 1
         n_days = calendar.monthrange(year, month)[1]
-        self.ci_boxes['Day:'].config(values=[str(d) for d in range(1, n_days + 1)])
+        self.ci_boxes['Date:'].config(values=[str(d) for d in range(1, n_days + 1)])
         if int(self.ci_day_var.get()) > n_days:
             self.ci_day_var.set(str(n_days))
+        self._update_weekday()
+
+    def _update_weekday(self):
+        d = date(int(self.ci_year_var.get()),
+                 list(HEBREW_MONTHS).index(self.ci_month_var.get()) + 1,
+                 int(self.ci_day_var.get()))
+        self.ci_weekday.config(text=HEBREW_WEEKDAYS[d.weekday()])
 
     def _set_checkin_status(self, msg: str, ok: bool):
         self.after(0, lambda: self.ci_status.config(
